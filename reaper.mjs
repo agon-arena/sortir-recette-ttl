@@ -22,6 +22,7 @@ export const MAX_TTL_MS = 14 * 24 * 3600e3;
 export const OVERDUE_GRACE_MS = 2 * 3600e3;
 export const ID_FORMAT = Object.freeze({ supabase: /^[a-z]{20}$/, render: /^srv-[a-z0-9]{20}$/ });
 const ORG_FORMAT = /^[a-z0-9-]{8,64}$/;
+const OWNER_FORMAT = /^(tea|usr)-[a-z0-9]{20}$/;
 const SUPA = "https://api.supabase.com/v1", RENDER = "https://api.render.com/v1";
 const TOKEN_PATTERNS = [/sbp_[A-Za-z0-9_]{8,}/g, /rnd_[A-Za-z0-9]{8,}/g, /gh[pousr]_[A-Za-z0-9]{8,}/g, /github_pat_[A-Za-z0-9_]{8,}/g, /eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{5,}/g];
 
@@ -37,15 +38,16 @@ export function loadProtected(raw) {
   if (!okList(s?.allowed_orgs, ORG_FORMAT)) return { error: "configuration protégée : supabase.allowed_orgs invalide" };
   if (!okList(r?.ids, ID_FORMAT.render)) return { error: "configuration protégée : render.ids invalide" };
   if (!okList(r?.names)) return { error: "configuration protégée : render.names invalide" };
+  if (!okList(r?.allowed_owners, OWNER_FORMAT)) return { error: "configuration protégée : render.allowed_owners invalide" };
   const low = a => Object.freeze(a.map(x => x.trim().toLowerCase()));
-  return { prot: Object.freeze({ supabase: Object.freeze({ ids: Object.freeze([...s.ids]), names: low(s.names), allowedOrgs: Object.freeze([...s.allowed_orgs]) }), render: Object.freeze({ ids: Object.freeze([...r.ids]), names: low(r.names) }) }) };
+  return { prot: Object.freeze({ supabase: Object.freeze({ ids: Object.freeze([...s.ids]), names: low(s.names), allowedOrgs: Object.freeze([...s.allowed_orgs]) }), render: Object.freeze({ ids: Object.freeze([...r.ids]), names: low(r.names), allowedOwners: Object.freeze([...r.allowed_owners]) }) }) };
 }
 
 export const isProtected = (prot, kind, id, name) => !prot || !prot[kind] ||
   prot[kind].ids.includes(id) || prot[kind].names.includes(String(name || "").trim().toLowerCase());
 
 export function makeRedactor(prot, secrets = []) {
-  const values = [...(prot ? [...prot.supabase.ids, ...prot.render.ids, ...prot.supabase.allowedOrgs, ...prot.supabase.names, ...prot.render.names] : []), ...secrets]
+  const values = [...(prot ? [...prot.supabase.ids, ...prot.render.ids, ...prot.supabase.allowedOrgs, ...prot.render.allowedOwners, ...prot.supabase.names, ...prot.render.names] : []), ...secrets]
     .filter(v => typeof v === "string" && v.length >= 3).sort((a, b) => b.length - a.length);
   return text => {
     let out = String(text);
@@ -102,6 +104,7 @@ export function decideEntry(entry, live, { now, finished, mode, prot }) {
   if (isProtected(prot, match.kind, match.id, match.name)) return { action: "refuse", alert: `inscription ${entry.name} : correspond à une ressource de PRODUCTION`, match };
   if (match.kind === "supabase" && !prot.supabase.allowedOrgs.includes(match.orgId)) return { action: "refuse", alert: `inscription ${entry.name} : organisation non autorisée`, match };
   if (match.kind === "render" && match.plan !== "free") return { action: "refuse", alert: `inscription ${entry.name} : service non gratuit ou plan inconnu`, match };
+  if (match.kind === "render" && !prot.render.allowedOwners.includes(match.ownerId)) return { action: "refuse", alert: `inscription ${entry.name} : service hors de l'espace de travail de recette`, match };
   const created = Date.parse(match.createdAt);
   if (!Number.isFinite(created)) return { action: "refuse", alert: `inscription ${entry.name} : date de création illisible`, match };
   const deadline = Math.min(Date.parse(entry.expires_at), created + MAX_TTL_MS);
@@ -140,7 +143,7 @@ export async function listRender({ token, fetchImpl }) {
   for (let page = 0; page < 20; page++) {
     const r = await call(`${RENDER}/services?limit=100${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`, { token, fetchImpl });
     if (r.status !== 200 || !Array.isArray(r.body)) throw new Error(`Render : liste des services HTTP ${r.status}`);
-    for (const row of r.body) { const s = row.service || row; out.push({ kind: "render", id: s.id, name: s.name, createdAt: s.createdAt, plan: s.serviceDetails?.plan }); }
+    for (const row of r.body) { const s = row.service || row; out.push({ kind: "render", id: s.id, name: s.name, createdAt: s.createdAt, plan: s.serviceDetails?.plan, ownerId: s.ownerId }); }
     if (r.body.length < 100) break;
     cursor = r.body[r.body.length - 1].cursor; if (!cursor) break;
   }
@@ -179,7 +182,7 @@ export async function run({ env = process.env, fetchImpl = globalThis.fetch, now
   const tokens = { supabase: env.SUPABASE_PAT, render: env.RENDER_API_KEY };
   const redact = makeRedactor(prot, [tokens.supabase, tokens.render, env.GITHUB_TOKEN, env.REAPER_PROTECTED]);
   const log = s => rawLog(redact(s));
-  if (prot && env.GITHUB_ACTIONS === "true") for (const v of [...prot.supabase.ids, ...prot.render.ids, ...prot.supabase.allowedOrgs]) rawLog(`::add-mask::${v}`);
+  if (prot && env.GITHUB_ACTIONS === "true") for (const v of [...prot.supabase.ids, ...prot.render.ids, ...prot.supabase.allowedOrgs, ...prot.render.allowedOwners]) rawLog(`::add-mask::${v}`);
   const reg = registry ?? JSON.parse(fs.readFileSync(new URL("./targets.json", import.meta.url), "utf8"));
   const mode = env.REAPER_MODE || "auto", dryRun = env.REAPER_DRY_RUN === "1";
   const alerts = [], report = [];

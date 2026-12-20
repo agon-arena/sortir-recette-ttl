@@ -10,14 +10,14 @@ const iso = ms => new Date(ms).toISOString(), H = 3600e3;
 const SREF = "abcdefghijklmnopqrst", RID = "srv-abcdefghij0123456789";
 const PROD = { version: 1,
   supabase: { ids: ["prodsupabaseaaaaaaaa", "prodsupabasebbbbbbbb"], names: ["Prod-App", "prod-veille"], allowed_orgs: [ORG] },
-  render: { ids: ["srv-prodaaaaaaaaaaaaaaaa", "srv-prodbbbbbbbbbbbbbbbb"], names: ["prod-web", "prod-bot"] } };
+  render: { ids: ["srv-prodaaaaaaaaaaaaaaaa", "srv-prodbbbbbbbbbbbbbbbb"], names: ["prod-web", "prod-bot"], allowed_owners: ["tea-recetteaaaaaaaaaaaaa"] } };
 const PROT_RAW = JSON.stringify(PROD), { prot: PROT } = loadProtected(PROT_RAW);
 let n = 0; const t = async (name, f) => { await f(); n++; console.log("✓", name); };
 const entry = (o = {}) => ({ kind: "supabase", name: "sortir-recette-test", id: SREF, registered_at: iso(NOW - 2 * H), expires_at: iso(NOW - H), ...o });
 const reg = (resources, o = {}) => ({ resources, ...o });
 const opts = (o = {}) => ({ now: NOW, finished: false, mode: "auto", prot: PROT, ...o });
 const liveS = (o = {}) => ({ kind: "supabase", id: SREF, name: "sortir-recette-test", createdAt: iso(NOW - 2 * H), orgId: ORG, ...o });
-const liveR = (o = {}) => ({ kind: "render", id: RID, name: "sortir-recette-svc", createdAt: iso(NOW - 2 * H), plan: "free", ...o });
+const liveR = (o = {}) => ({ kind: "render", id: RID, name: "sortir-recette-svc", createdAt: iso(NOW - 2 * H), plan: "free", ownerId: "tea-recetteaaaaaaaaaaaaa", ...o });
 const PRODUCTION = { supabase: { ids: PROD.supabase.ids }, render: { ids: PROD.render.ids } };
 
 // Faux réseau : état mutable, journal des appels, pannes injectables.
@@ -30,7 +30,7 @@ function fakeNet({ supa = [], render = [], failDeleteTimes = 0, listFail = false
     if (url.startsWith("https://api.github.com")) { if (opt.method === "POST") issues.push(JSON.parse(opt.body)); return J(200, []); }
     if (listFail && opt.method === "GET" && (url.endsWith("/v1/projects") || url.includes("/v1/services?"))) return J(503, { message: "panne" });
     if (url.endsWith("/v1/projects") && opt.method === "GET") return J(200, state.supa.map(p => ({ ref: p.id, name: p.name, created_at: p.createdAt, organization_id: p.orgId })));
-    if (url.includes("/v1/services?")) return J(200, state.render.map((s, i) => ({ cursor: `c${i}`, service: { id: s.id, name: s.name, createdAt: s.createdAt, serviceDetails: { plan: s.plan } } })));
+    if (url.includes("/v1/services?")) return J(200, state.render.map((s, i) => ({ cursor: `c${i}`, service: { id: s.id, name: s.name, createdAt: s.createdAt, serviceDetails: { plan: s.plan }, ownerId: s.ownerId } })));
     const m = url.match(/\/v1\/(projects|services)\/([^/?]+)$/);
     if (m) {
       const list = m[1] === "projects" ? state.supa : state.render, i = list.findIndex(x => x.id === m[2]);
@@ -93,6 +93,16 @@ await t("décision : organisation non autorisée, plan Render non gratuit ou inc
   assert.equal(decideEntry(r, [liveR({ plan: undefined })], opts()).action, "refuse");
   assert.equal(decideEntry(entry(), [liveS({ createdAt: "?" })], opts()).action, "refuse");
 });
+await t("décision : service Render hors de l'espace de travail de recette → refus, même gratuit et bien nommé", () => {
+  const r = entry({ kind: "render", id: RID, name: "sortir-recette-svc" });
+  assert.equal(decideEntry(r, [liveR({ ownerId: "tea-prodaaaaaaaaaaaaaaaa" })], opts()).action, "refuse");
+  assert.equal(decideEntry(r, [liveR({ ownerId: undefined })], opts()).action, "refuse");
+  assert.equal(decideEntry(r, [liveR()], opts()).action, "delete");
+});
+await t("config protégée : espace de travail Render autorisé obligatoire", () => {
+  assert.ok(loadProtected(JSON.stringify({ ...PROD, render: { ...PROD.render, allowed_owners: [] } })).error);
+  assert.ok(loadProtected(JSON.stringify({ ...PROD, render: { ...PROD.render, allowed_owners: ["srv-x"] } })).error);
+});
 await t("décision : avant échéance conservée ; échéance, finished, delete-now → suppression", () => {
   const fut = entry({ expires_at: iso(NOW + H) });
   assert.equal(decideEntry(fut, [liveS()], opts()).action, "keep");
@@ -111,7 +121,7 @@ await t("décision : ressource absente → « absent » (idempotent)", () => {
 // --- Bout en bout ---
 await t("bout en bout : seules les ressources inscrites échues sont supprimées et vérifiées ; production intacte", async () => {
   const net = fakeNet({ supa: [liveS(), { kind: "supabase", id: PROD.supabase.ids[0], name: "Prod-App", createdAt: iso(0), orgId: ORG }],
-    render: [liveR(), { kind: "render", id: PROD.render.ids[1], name: "prod-bot", createdAt: iso(0), plan: "free" }] });
+    render: [liveR(), { kind: "render", id: PROD.render.ids[1], name: "prod-bot", createdAt: iso(0), plan: "free", ownerId: "tea-prodaaaaaaaaaaaaaaaa" }] });
   const r = await go(net, reg([entry(), entry({ kind: "render", id: RID, name: "sortir-recette-svc" })]));
   assert.ok(r.ok, JSON.stringify(r.alerts));
   assert.deepEqual(deletes(net).sort(), [`DELETE https://api.render.com/v1/services/${RID}`, `DELETE https://api.supabase.com/v1/projects/${SREF}`]);
@@ -204,7 +214,7 @@ await t("masqueur : motifs de jetons et valeurs protégées masqués, casse comp
 await t("GitHub Actions : chaque identifiant protégé est déclaré à masquer (::add-mask::)", async () => {
   const raw = [];
   await run({ env: { ...ENV, GITHUB_ACTIONS: "true" }, fetchImpl: fakeNet().fetchImpl, now: NOW, log: l => raw.push(l), sleep: async () => {}, registry: reg([]) });
-  for (const v of [...PROD.supabase.ids, ...PROD.render.ids, ORG]) assert.ok(raw.includes(`::add-mask::${v}`));
+  for (const v of [...PROD.supabase.ids, ...PROD.render.ids, ORG, ...PROD.render.allowed_owners]) assert.ok(raw.includes(`::add-mask::${v}`));
 });
 await t("alerte : une issue homonyme ouverte par un tiers n'est pas réutilisée", async () => {
   const posts = [];
@@ -226,6 +236,22 @@ await t("dépôt public : aucun identifiant réel de production ni motif de jeto
     for (const w of txt.match(/srv-[a-z0-9]{20}|\b[a-z]{20}\b/g) || []) assert.ok(!H_PROD.has(crypto.createHash("sha256").update(w).digest("hex")), `identifiant de production dans ${f}`);
     assert.ok(!/sbp_[A-Za-z0-9]{16,}|rnd_[A-Za-z0-9]{16,}|gh[pousr]_[A-Za-z0-9]{16,}|eyJ[A-Za-z0-9_-]{20,}\./.test(txt), `motif de jeton dans ${f}`);
   }
+});
+await t("workflow : secrets lus uniquement via l'environnement « reaper » (réservé à main)", () => {
+  const y = fs.readFileSync(".github/workflows/reaper.yml", "utf8");
+  assert.match(y, /^\s+environment:\s*reaper\s*$/m);
+  assert.ok(!/pull_request_target/.test(y));
+});
+await t("scripts d'installation : jamais de secret en argument, traçage désactivé, presse-papiers vidé", () => {
+  for (const f of ["install-secret.sh", "install-selfdestruct.sh"]) {
+    const s = fs.readFileSync(f, "utf8");
+    assert.match(s, /set \+x \+v/);
+    assert.ok(!/--body/.test(s), f + " : gh --body interdit");
+    assert.ok(!/Authorization: Bearer \$/.test(s.replace(/printf 'header = "Authorization: Bearer %s"\\n'/, "")), f + " : en-tête en argument");
+  }
+  const i = fs.readFileSync("install-secret.sh", "utf8");
+  assert.match(i, /trap 'pbcopy <\/dev\/null/);
+  assert.match(i, /gh secret set "\$NAME" --repo "\$REPO" --env "\$ENV_NAME"/);
 });
 await t("workflow : permissions minimales, aucun déclencheur externe, actions épinglées par SHA, runner standard", () => {
   const y = fs.readFileSync(".github/workflows/reaper.yml", "utf8");

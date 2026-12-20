@@ -31,6 +31,9 @@ jobs:
   reap:
     if: github.repository == 'agon-arena/sortir-recette-ttl' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    # Les secrets sont dans l'environnement « reaper », réservé à la branche main :
+    # aucune autre branche (ni aucune PR) ne peut les obtenir.
+    environment: reaper
     timeout-minutes: 20
     permissions:
       contents: read

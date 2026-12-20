@@ -1,31 +1,64 @@
 #!/bin/bash
-# Enregistre un jeton copié dans le presse-papiers, SANS jamais l'afficher :
-#   - dans ~/.config/sortir-recette/tokens.env (droits 600) ;
-#   - comme secret GitHub Actions du dépôt agon-arena/sortir-recette-ttl ;
-# puis vide le presse-papiers.
-# Usage : copier le jeton, puis lancer
-#   ./install-secret.sh RENDER_API_KEY
-#   ./install-secret.sh SUPABASE_PAT <ref_du_projet_de_recette>   [échéance ISO]  (installe aussi l'auto-suppression de secours)
+# Installe un jeton copié dans le presse-papiers, sans jamais l'afficher ni le passer en argument.
+#
+#   ./install-secret.sh RENDER_API_KEY                         → secret GitHub (environnement « reaper »)
+#   ./install-secret.sh SUPABASE_PAT                           → secret GitHub (environnement « reaper »)
+#   ./install-secret.sh SUPABASE_SELFDESTRUCT <ref> <échéance> → auto-suppression pg_cron dans le projet <ref>
+#                                                                (échéance : +45m, +14d ou date ISO UTC)
+#
+# Garanties :
+#   - la valeur n'apparaît dans aucun argument de processus : elle ne transite que par des fonctions
+#     intégrées du shell (printf, read) et des tubes ; gh la lit sur son entrée standard ;
+#   - rien n'est affiché ; le traçage du shell (set -x) est interdit ; l'historique n'est pas touché
+#     (la commande tapée ne contient aucun secret) ;
+#   - copie locale dans ~/.config/sortir-recette/tokens.env (droits 600, dossier 700) ;
+#   - le presse-papiers est vidé à la fin, y compris en cas d'erreur.
 set -euo pipefail
-NAME="${1:-}"; REF="${2:-}"; DEADLINE="${3:-}"
-case "$NAME" in SUPABASE_PAT|RENDER_API_KEY) ;; *) echo "Usage : $0 SUPABASE_PAT|RENDER_API_KEY" >&2; exit 2;; esac
-VALUE="$(pbpaste | tr -d '\r\n')"
-[ -n "$VALUE" ] || { echo "Presse-papiers vide : copie d'abord le jeton." >&2; exit 1; }
-case "$NAME:$VALUE" in
-  SUPABASE_PAT:sbp_*) ;;
-  RENDER_API_KEY:rnd_*) ;;
-  *) echo "Le contenu du presse-papiers n'a pas la forme attendue pour $NAME (rien n'a été enregistré)." >&2; exit 1;;
+set +x +v
+umask 077
+
+REPO="agon-arena/sortir-recette-ttl"
+ENV_NAME="reaper"
+HERE="$(cd "$(dirname "$0")" && pwd)"
+DIR="$HOME/.config/sortir-recette"
+STORE="$DIR/tokens.env"
+
+NAME="${1:-}"
+case "$NAME" in
+  RENDER_API_KEY)        PREFIX="rnd_" ;;
+  SUPABASE_PAT)          PREFIX="sbp_" ;;
+  SUPABASE_SELFDESTRUCT) PREFIX="sbp_" ;;
+  *) echo "usage : $0 RENDER_API_KEY | SUPABASE_PAT | SUPABASE_SELFDESTRUCT <ref> <échéance>" >&2; exit 2 ;;
 esac
-DIR="$HOME/.config/sortir-recette"; FILE="$DIR/tokens.env"
-umask 077; mkdir -p "$DIR"; chmod 700 "$DIR"; touch "$FILE"; chmod 600 "$FILE"
-TMP="$(mktemp "$DIR/.tokens.XXXXXX")"
-grep -v "^$NAME=" "$FILE" > "$TMP" || true
-printf '%s=%s\n' "$NAME" "$VALUE" >> "$TMP"
-mv "$TMP" "$FILE"; chmod 600 "$FILE"
-printf '%s' "$VALUE" | gh secret set "$NAME" -R agon-arena/sortir-recette-ttl
-if [ "$NAME" = SUPABASE_PAT ] && [ -n "$REF" ]; then
-  SORTIR_TOKEN="$VALUE" "$(dirname "$0")/install-selfdestruct.sh" "$REF" "$DEADLINE"
+
+trap 'pbcopy </dev/null 2>/dev/null || true; VAL=""' EXIT
+
+VAL="$(pbpaste)"
+VAL="${VAL//[$'\t\r\n ']/}"
+if [[ ! "$VAL" =~ ^${PREFIX}[A-Za-z0-9_]{20,200}$ ]]; then
+  echo "Le presse-papiers ne contient pas un jeton au format attendu (préfixe ${PREFIX}). Rien n'a été installé." >&2
+  exit 1
 fi
-unset VALUE
-pbcopy < /dev/null
-echo "$NAME enregistré (fichier local 600 + secret GitHub). Presse-papiers vidé."
+
+mkdir -p "$DIR"; chmod 700 "$DIR"
+touch "$STORE"; chmod 600 "$STORE"
+
+store_local() { # $1 = nom de variable ; la valeur est lue dans VAL
+  local tmp="$STORE.tmp.$$"
+  grep -v "^$1=" "$STORE" > "$tmp" || true
+  printf '%s=%s\n' "$1" "$VAL" >> "$tmp"
+  chmod 600 "$tmp"; mv "$tmp" "$STORE"
+}
+
+if [[ "$NAME" == "SUPABASE_SELFDESTRUCT" ]]; then
+  REF="${2:-}"; DEADLINE="${3:-}"
+  [[ -n "$REF" && -n "$DEADLINE" ]] || { echo "usage : $0 SUPABASE_SELFDESTRUCT <ref> <échéance>" >&2; exit 2; }
+  printf '%s\n' "$VAL" | "$HERE/install-selfdestruct.sh" "$REF" "$DEADLINE"
+  store_local "SUPABASE_SELFDESTRUCT_$REF"
+  echo "Auto-suppression installée dans le projet $REF ; copie locale du jeton : $STORE (600)."
+  exit 0
+fi
+
+printf '%s' "$VAL" | gh secret set "$NAME" --repo "$REPO" --env "$ENV_NAME" >/dev/null
+store_local "$NAME"
+echo "Secret $NAME installé dans l'environnement GitHub « $ENV_NAME » ; copie locale : $STORE (600)."
