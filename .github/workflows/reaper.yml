@@ -1,0 +1,54 @@
+name: Suppression à échéance des ressources de recette SORTIR
+
+# Déclencheurs volontairement limités : cron et lancement manuel (réservé aux personnes ayant
+# l'accès en écriture). Aucun déclencheur pull_request / issue / fork : aucun code externe
+# ne peut s'exécuter avec les secrets.
+on:
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "auto (échéances) ou delete-now (supprime tout de suite les ressources inscrites)"
+        required: true
+        default: auto
+        type: choice
+        options: [auto, delete-now]
+      dry_run:
+        description: "1 = n'effectue aucune suppression"
+        required: true
+        default: "0"
+        type: choice
+        options: ["0", "1"]
+
+permissions: {}
+
+concurrency:
+  group: reaper
+  cancel-in-progress: false
+
+jobs:
+  reap:
+    if: github.repository == 'agon-arena/sortir-recette-ttl' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      # actions/checkout v7.0.1, épinglé sur un commit vérifié.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Tests (hors réseau)
+        run: node --version && node test-reaper.mjs
+      - name: Suppression à échéance
+        env:
+          REAPER_PROTECTED: ${{ secrets.REAPER_PROTECTED }}
+          SUPABASE_PAT: ${{ secrets.SUPABASE_PAT }}
+          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+          REAPER_MODE: ${{ inputs.mode || 'auto' }}
+          REAPER_DRY_RUN: ${{ inputs.dry_run || '0' }}
+          GITHUB_TOKEN: ${{ github.token }}
+        shell: bash
+        run: node reaper.mjs

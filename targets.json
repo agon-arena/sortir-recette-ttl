@@ -1,0 +1,5 @@
+{
+  "comment": "Registre PUBLIC des ressources TEMPORAIRES de recette SORTIR. Seules les ressources inscrites ici (nom 'sortir-recette-*', échéance obligatoire ≤ inscription + 14 j) peuvent être supprimées. Les identifiants de production et organisations autorisées sont dans le secret REAPER_PROTECTED.",
+  "finished": false,
+  "resources": []
+}
