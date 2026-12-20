@@ -34,7 +34,9 @@ st, p = api("GET", f"/projects/{ref}")
 if st != 200: sys.exit(f"Lecture du projet impossible (HTTP {st}).")
 if not str(p.get("name", "")).startswith("sortir-recette-"): sys.exit("REFUS : nom de projet hors préfixe sortir-recette-.")
 created = datetime.fromisoformat(p["created_at"].replace("Z", "+00:00"))
-deadline = datetime.fromisoformat(dl.replace("Z", "+00:00")) if dl else created + timedelta(days=14, hours=12)
+import re
+m = re.fullmatch(r"\+(\d+)m", dl or "")
+deadline = (datetime.now(timezone.utc) + timedelta(minutes=int(m.group(1)))) if m else (datetime.fromisoformat(dl.replace("Z", "+00:00")) if dl else created + timedelta(days=14, hours=12))
 if deadline > created + timedelta(days=15) or deadline <= datetime.now(timezone.utc): sys.exit("REFUS : échéance hors de ]maintenant ; création + 15 j].")
 d = deadline.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 q = lambda s: "'" + s.replace("'", "''") + "'"
