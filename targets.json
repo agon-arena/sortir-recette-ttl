@@ -6,25 +6,25 @@
    "kind": "supabase",
    "name": "sortir-recette-ttltest-gh",
    "id": "syckjeysihtiquympsku",
-   "registered_at": "2026-12-20T18:46:22Z",
-   "expires_at": "2026-12-20T21:46:22Z",
-   "note": "essai gratuit : suppression par le cron GitHub"
+   "registered_at": "2026-12-21T04:19:47Z",
+   "expires_at": "2026-12-21T08:19:47Z",
+   "note": "essai gratuit : suppression par le cron GitHub ; suppression par le cron GitHub"
   },
   {
    "kind": "supabase",
    "name": "sortir-recette-ttltest-sd",
    "id": "ufbhccumjcsuiipvcmin",
-   "registered_at": "2026-12-20T18:46:22Z",
-   "expires_at": "2026-12-21T02:46:22Z",
-   "note": "essai gratuit : doit disparaître AVANT par l'auto-suppression pg_cron"
+   "registered_at": "2026-12-21T04:19:47Z",
+   "expires_at": "2026-12-21T16:19:47Z",
+   "note": "essai gratuit : doit disparaître AVANT, par l'auto-suppression pg_cron (échéance pg_cron +40 min après installation) ; filet GitHub à 12 h"
   },
   {
    "kind": "render",
    "name": "sortir-recette-ttltest-web",
    "id": "srv-dck2826q1p3s738p6okg",
-   "registered_at": "2026-12-20T19:00:00Z",
-   "expires_at": "2026-12-20T21:46:22Z",
-   "note": "essai gratuit : service web Free dans l'espace de travail de recette dédié"
+   "registered_at": "2026-12-21T04:19:47Z",
+   "expires_at": "2026-12-21T08:19:47Z",
+   "note": "essai gratuit : service web Free dans l'espace de travail de recette dédié ; suppression par le cron GitHub"
   }
  ]
 }
