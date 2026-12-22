@@ -1,5 +1,23 @@
 {
  "comment": "Registre PUBLIC des ressources TEMPORAIRES de recette SORTIR. Seules les ressources inscrites ici (nom 'sortir-recette-*', échéance obligatoire ≤ inscription + 14 j) peuvent être supprimées. Les identifiants de production et organisations autorisées sont dans le secret REAPER_PROTECTED.",
  "finished": false,
- "resources": []
+ "resources": [
+  {
+   "kind": "supabase",
+   "name": "sortir-recette-hybride",
+   "id": "aujjvfbzwezclmirjkka",
+   "registered_at": "2026-12-22T04:53:00Z",
+   "expires_at": "2027-01-04T04:00:00Z",
+   "note": "recette payante MICRO (Pro) : auto-suppression pg_cron à l'échéance (mécanisme principal), filet GitHub ; suppression anticipée dès la fin des mesures"
+  },
+  {
+   "kind": "render",
+   "name": "sortir-recette-hybride",
+   "id": "srv-dcl03hq9lscs73aphrdg",
+   "url": "https://sortir-recette-hybride.onrender.com",
+   "registered_at": "2026-12-22T04:53:00Z",
+   "expires_at": "2027-01-04T04:00:00Z",
+   "note": "service web Free dans l'espace de travail de recette dédié"
+  }
+ ]
 }
